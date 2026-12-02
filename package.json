@@ -21,7 +21,7 @@
     "db:repair:vehicle-kilometers": "node scripts/repair-vehicle-kilometers.mjs"
   },
   "dependencies": {
-    "@capacitor/android": "^8.6.0",
+    "@capacitor/android": "^8.6.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/cli": "^8.6.0",
     "@capacitor/core": "^8.6.0",
