@@ -9,6 +9,8 @@ import {
   TicketRequestCategory,
 } from "@prisma/client";
 import { submitPaymentRecord } from "@/app/actions/tickets";
+import { submitEquipmentRentalPayment } from "@/app/actions/equipment-requests";
+import { EQUIPMENT_REQUEST_TYPE } from "@/lib/equipment-request";
 import { listFinanceAccountsForPayments } from "@/app/actions/finance-cashflow";
 import RupiahAmountInput from "@/app/components/apps/finance/RupiahAmountInput";
 import InvoiceFilePreview from "@/app/components/apps/logistics/InvoiceFilePreview";
@@ -52,6 +54,12 @@ const computePoGrandTotal = (order: TicketPurchaseOrderRow): number => {
   return Math.round(subtotal * 1.11 * 100) / 100;
 };
 
+const INTERNAL_FUNDING_CATEGORIES: TicketRequestCategory[] = [
+  TicketRequestCategory.REIMBURSEMENT,
+  TicketRequestCategory.KASBON,
+  TicketRequestCategory.OPERATING_EXPENSE,
+];
+
 const formatCurrency = (amount: string | null) =>
   amount === null
     ? "—"
@@ -71,6 +79,7 @@ export default function FinanceActionModal({
   ticket: Pick<
     TicketRow,
     | "id"
+    | "ticketType"
     | "ticketNumber"
     | "title"
     | "totalAmount"
@@ -94,6 +103,9 @@ export default function FinanceActionModal({
     PaymentType.FULL_PAYMENT,
   );
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<POPaymentMethod>(
+    ticket.requestPaymentMethod ?? POPaymentMethod.TRANSFER,
+  );
   const [selectedPoCode, setSelectedPoCode] = useState("");
   const [financeAccountId, setFinanceAccountId] = useState("");
   const [transferDestination, setTransferDestination] = useState("");
@@ -128,8 +140,13 @@ export default function FinanceActionModal({
     0,
   );
   const isFirstPayment = relevantPayments.length === 0;
+  // Pengajuan internal (reimburse/kasbon/biaya operasional) hanya boleh lunas.
+  const isInternalFunding =
+    ticket.requestCategory !== null &&
+    INTERNAL_FUNDING_CATEGORIES.includes(ticket.requestCategory);
   const currentPaymentType =
-    !isFirstPayment && paymentType === PaymentType.DOWN_PAYMENT
+    (!isFirstPayment || isInternalFunding) &&
+    paymentType === PaymentType.DOWN_PAYMENT
       ? PaymentType.FULL_PAYMENT
       : paymentType;
 
@@ -166,9 +183,13 @@ export default function FinanceActionModal({
     ? 0
     : Math.max(0, selectedOrderTotal - amountPaid);
 
+  const needsNominalInput =
+    !purchaseOrder && selectedOrderTotal <= 0 && amountPaid === 0;
+
   const defaultDestination =
-    ticket.requestCategory === TicketRequestCategory.APH &&
-    ticket.requestPaymentMethod === POPaymentMethod.CASH
+    (ticket.requestCategory === TicketRequestCategory.APH &&
+      ticket.requestPaymentMethod === POPaymentMethod.CASH) ||
+    (isInternalFunding && paymentMethod === POPaymentMethod.CASH)
       ? "Pembayaran tunai"
       : ticket.requestCategory === TicketRequestCategory.APH
         ? (ticket.transferDestination ?? "")
@@ -183,7 +204,8 @@ export default function FinanceActionModal({
 
   const isAPHRequest = ticket.requestCategory === TicketRequestCategory.APH;
   const isCashPayment =
-    isAPHRequest && ticket.requestPaymentMethod === POPaymentMethod.CASH;
+    (isAPHRequest && ticket.requestPaymentMethod === POPaymentMethod.CASH) ||
+    (isInternalFunding && paymentMethod === POPaymentMethod.CASH);
   const effectiveProofDocType = proofDocType ?? (isCashPayment ? "KWT" : "BKT");
   const hasApprovedPosWithoutAnyUnpaid =
     approvedPurchaseOrders.length > 0 && unpaidPurchaseOrders.length === 0;
@@ -193,6 +215,7 @@ export default function FinanceActionModal({
     setProofDocType(null);
     setPaymentAmount("");
     setPaymentType(PaymentType.FULL_PAYMENT);
+    setPaymentMethod(ticket.requestPaymentMethod ?? POPaymentMethod.TRANSFER);
     setSelectedPoCode("");
     setFinanceAccountId("");
     setTransferDestination("");
@@ -213,25 +236,53 @@ export default function FinanceActionModal({
       setMessage("Tujuan transfer wajib diisi.");
       return;
     }
+    const amountToSend =
+      currentPaymentType === PaymentType.FULL_PAYMENT && !needsNominalInput
+        ? undefined
+        : parseRupiahInput(paymentAmount);
+    if (
+      (currentPaymentType !== PaymentType.FULL_PAYMENT || needsNominalInput) &&
+      !(amountToSend && amountToSend > 0)
+    ) {
+      setMessage("Nominal pembayaran wajib diisi.");
+      return;
+    }
+    const selectedAccount = accounts.find(
+      (account) => account.id === financeAccountId,
+    );
+    const effectiveAmount = amountToSend ?? remainingAmount;
+    if (selectedAccount && effectiveAmount > selectedAccount.balance) {
+      setMessage("Saldo buku kas/bank yang dipilih tidak mencukupi.");
+      return;
+    }
     setMessage("");
     startTransition(async () => {
       try {
-        const result = await submitPaymentRecord({
-          target: {
-            kind: "ticket",
-            id: ticket.id,
-            ...(purchaseOrder ? { poId: purchaseOrder.publicCode } : {}),
-          },
-          file,
-          transferDestination: resolvedTransferDestination.trim(),
-          financeAccountId,
-          paymentType: currentPaymentType,
-          amount:
-            currentPaymentType === PaymentType.FULL_PAYMENT
-              ? undefined
-              : parseRupiahInput(paymentAmount),
-          proofDocType: effectiveProofDocType,
-        });
+        const result =
+          ticket.ticketType === EQUIPMENT_REQUEST_TYPE
+            ? await submitEquipmentRentalPayment({
+                ticketId: ticket.id,
+                proof: file,
+                transferDestination: resolvedTransferDestination.trim(),
+                financeAccountId,
+                paymentType: currentPaymentType,
+                amount: amountToSend,
+                proofDocType: effectiveProofDocType,
+              })
+            : await submitPaymentRecord({
+                target: {
+                  kind: "ticket",
+                  id: ticket.id,
+                  ...(purchaseOrder ? { poId: purchaseOrder.publicCode } : {}),
+                },
+                file,
+                transferDestination: resolvedTransferDestination.trim(),
+                financeAccountId,
+                paymentType: currentPaymentType,
+                amount: amountToSend,
+                ...(isInternalFunding ? { paymentMethod } : {}),
+                proofDocType: effectiveProofDocType,
+              });
         if (result.success) {
           toast.success(result.message);
           resetModal();
@@ -304,7 +355,8 @@ export default function FinanceActionModal({
               accounts.length === 0 ||
               !financeAccountId ||
               hasApprovedPosWithoutAnyUnpaid ||
-              (currentPaymentType !== PaymentType.FULL_PAYMENT &&
+              ((currentPaymentType !== PaymentType.FULL_PAYMENT ||
+                needsNominalInput) &&
                 parseRupiahInput(paymentAmount) <= 0)
             }
           >
@@ -415,6 +467,36 @@ export default function FinanceActionModal({
           )}
         </section>
 
+        {isInternalFunding && (
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="finance-payment-method"
+              className="type-p2 font-medium"
+            >
+              Metode Pembayaran
+            </Label>
+            <Select
+              value={paymentMethod}
+              onValueChange={(value) =>
+                setPaymentMethod(value as POPaymentMethod)
+              }
+              disabled={isPending}
+            >
+              <SelectTrigger id="finance-payment-method" className="h-10 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={POPaymentMethod.TRANSFER}>
+                  Transfer Bank
+                </SelectItem>
+                <SelectItem value={POPaymentMethod.CASH}>
+                  Cash (Tunai)
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
         <div className="space-y-1.5">
           <Label htmlFor="finance-transfer-dest" className="type-p2 font-medium">
             {isCashPayment ? "Keterangan Penyerahan Tunai" : "Tujuan Transfer"}
@@ -490,7 +572,7 @@ export default function FinanceActionModal({
               />
               <span className="type-p2">Bayar Lunas</span>
             </Label>
-            {isFirstPayment && (
+            {isFirstPayment && !isInternalFunding && (
               <Label
                 htmlFor="finance-pay-dp"
                 className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5"
@@ -514,14 +596,17 @@ export default function FinanceActionModal({
             <RupiahAmountInput
               id="finance-action-payment-amount"
               value={
-                currentPaymentType === PaymentType.FULL_PAYMENT
+                currentPaymentType === PaymentType.FULL_PAYMENT &&
+                !needsNominalInput
                   ? formatRupiahNumber(remainingAmount)
                   : paymentAmount
               }
               onChange={setPaymentAmount}
               required
               disabled={
-                isPending || currentPaymentType === PaymentType.FULL_PAYMENT
+                isPending ||
+                (currentPaymentType === PaymentType.FULL_PAYMENT &&
+                  !needsNominalInput)
               }
             />
           </div>
@@ -559,14 +644,14 @@ export default function FinanceActionModal({
           <FileDropzone
             accept={FINANCE_PROOF_ACCEPT_ALL}
             multiple={false}
-            maxSizeMb={5}
+            maxSizeMb={25}
             capture="environment"
             disabled={isPending || isPreparingFile}
             files={file ? [file] : []}
             onFilesChange={(files) => void handleProofSelected(files)}
             onError={setMessage}
             label="Unggah Bukti Pembayaran"
-            hint="Format PDF, JPG, PNG, atau WEBP maksimal 5 MB."
+            hint="Format PDF, JPG, PNG, atau WEBP maksimal 5 MB (foto besar dikompres otomatis)."
           />
           {file && (
             <div className="flex items-center gap-2">

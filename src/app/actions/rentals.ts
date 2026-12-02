@@ -775,7 +775,7 @@ export async function submitRentalBilling(
 
       const financeUsers = await User.find({
         isActive: true,
-        role: UserRole.FINANCE,
+        role: { $in: [UserRole.FINANCE, "KEUANGAN"] },
       })
         .select({ _id: 1 })
         .session(mongoSession)
@@ -1078,7 +1078,10 @@ export async function processRentalPayment(
           ? [String(current.billingSubmittedById)]
           : []
         : (
-            await User.find({ isActive: true, role: UserRole.LOGISTICS })
+            await User.find({
+              isActive: true,
+              role: { $in: [UserRole.LOGISTICS, "KOORDINATOR_LOGISTIK"] },
+            })
               .select({ _id: 1 })
               .session(mongoSession)
               .lean()

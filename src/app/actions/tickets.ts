@@ -7088,19 +7088,26 @@ export async function processFinancePayment(
         internalFundingCategories.includes(
           ticket.requestCategory as TicketRequestCategory,
         );
+      // Pemanggil lama (mis. modal tanpa pilihan metode) tidak mengirim paymentMethod:
+      // pakai metode yang diajukan pada tiket, atau Transfer sebagai default.
+      const resolvedPaymentMethod: POPaymentMethod | undefined =
+        isInternalFundingRequest
+          ? (paymentMethod ??
+            (ticket.requestPaymentMethod as POPaymentMethod | null | undefined) ??
+            POPaymentMethod.TRANSFER)
+          : paymentMethod;
       if (
         isInternalFundingRequest &&
-        (!paymentMethod ||
+        ((resolvedPaymentMethod !== POPaymentMethod.CASH &&
+          resolvedPaymentMethod !== POPaymentMethod.TRANSFER) ||
           paymentType !== PaymentType.FULL_PAYMENT ||
           (ticket.status !== TicketStatus.WAITING_FINANCE_PAYMENT &&
-            ticket.status !== TicketStatus.APPROVED_DIR))
+            ticket.status !== TicketStatus.APPROVED_DIR &&
+            ticket.status !== TicketStatus.PROCESSED_FINANCE))
       ) {
         throw new Error(
           "Pengajuan internal hanya dapat dibayar lunas dengan metode Cash atau Transfer setelah disetujui Direktur.",
         );
-      }
-      if (!isInternalFundingRequest && paymentMethod !== undefined) {
-        throw new Error("Metode pembayaran khusus hanya berlaku untuk pengajuan internal.");
       }
       if (
         isAPHRequest &&
@@ -7169,11 +7176,17 @@ export async function processFinancePayment(
       if (order && !order.status) {
         throw new Error("PO belum disetujui Direktur.");
       }
+      // Mongoose membaca nilai mentah DB (@map Prisma), mis. "DIRECTUR"/"KEUANGAN".
       const isDirectAPHRequest =
         isAPHRequest &&
-        (requester.role === UserRole.DIRECTOR ||
-          requester.role === UserRole.DEPUTY_DIRECTOR ||
-          requester.role === UserRole.FINANCE);
+        [
+          "DIRECTOR",
+          "DIRECTUR",
+          "DEPUTY_DIRECTOR",
+          "WAKIL_DIRECTUR",
+          "FINANCE",
+          "KEUANGAN",
+        ].includes(String(requester.role));
       if (!order && !ticket.isApprovedByDirector && !isDirectAPHRequest) {
         throw new Error(
           "Tiket tanpa PO wajib disetujui Direktur sebelum pembayaran.",
@@ -7231,7 +7244,7 @@ export async function processFinancePayment(
         isInternalFundingRequest &&
         (!ticket.isApprovedByDirector ||
           paymentType !== PaymentType.FULL_PAYMENT ||
-          (paymentMethod === POPaymentMethod.TRANSFER &&
+          (resolvedPaymentMethod === POPaymentMethod.TRANSFER &&
             !isBoundedText(transferDestination, 300)))
       ) {
         throw new Error(
@@ -7239,7 +7252,7 @@ export async function processFinancePayment(
         );
       }
       const effectiveTransferDestination =
-        isInternalFundingRequest && paymentMethod === POPaymentMethod.CASH
+        isInternalFundingRequest && resolvedPaymentMethod === POPaymentMethod.CASH
           ? "Tunai"
           : transferDestination.trim();
       const previousPayments = await PaymentTransaction.find({
@@ -7367,7 +7380,7 @@ export async function processFinancePayment(
             projectId: ticket.projectId,
             paymentMethod:
               isInternalFundingRequest
-                ? paymentMethod === POPaymentMethod.CASH
+                ? resolvedPaymentMethod === POPaymentMethod.CASH
                   ? "CASH"
                   : "TRANSFER"
                 : ticket.requestPaymentMethod === POPaymentMethod.CASH
@@ -8496,7 +8509,7 @@ export async function processFinanceDirectStockPurchasePayment(
       if (notificationTitle) {
         const recipients = await User.find({
           isActive: true,
-          role: UserRole.LOGISTICS,
+          role: { $in: LOGISTICS_DB_ROLES },
         })
           .select({ _id: 1 })
           .session(mongoSession)

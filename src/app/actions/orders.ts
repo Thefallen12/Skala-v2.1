@@ -779,7 +779,14 @@ export async function reviewPurchaseOrder(
 
         const recipients = await User.find({
           isActive: true,
-          role: { $in: [UserRole.DIRECTOR, UserRole.DEPUTY_DIRECTOR] },
+          role: {
+            $in: [
+              UserRole.DIRECTOR,
+              "DIRECTUR",
+              UserRole.DEPUTY_DIRECTOR,
+              "WAKIL_DIRECTUR",
+            ],
+          },
         })
           .select({ _id: 1 })
           .session(mongoSession)

@@ -104,6 +104,11 @@ export function GlobalModal({
     getServerMobileMediaSnapshot,
   );
   const modalId = useId();
+  const ownStackIndex = openGlobalModalStack.indexOf(modalId);
+  const isNestedModal =
+    isOpen &&
+    (ownStackIndex > 0 ||
+      (ownStackIndex === -1 && openGlobalModalStack.length > 0));
 
   useEffect(() => {
     if (!isOpen) return;
@@ -251,10 +256,12 @@ export function GlobalModal({
         data-skala-modal-id={modalId}
         overlayClassName={cn(
           "bg-black/60 backdrop-blur-xs",
+          isNestedModal && "z-[60]",
           overlayClassName,
         )}
         className={cn(
           "flex flex-col gap-0 overflow-hidden border-border bg-popover p-0 text-popover-foreground shadow-2xl",
+          isNestedModal && "z-[60]",
           isMobileSheet
             ? "inset-x-0 bottom-0 left-0 top-auto max-h-[94dvh] w-full max-w-none translate-x-0 translate-y-0 rounded-t-2xl rounded-b-none border-x-0 border-b-0 zoom-in-100 zoom-out-100 data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom"
             : "max-h-[94dvh] w-[calc(100vw-1rem)] max-w-4xl rounded-2xl sm:max-h-[90dvh] sm:w-[calc(100vw-2rem)]",

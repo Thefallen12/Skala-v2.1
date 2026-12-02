@@ -26,6 +26,20 @@ const IMAGE_EXTENSIONS = new Set([
   "tiff",
 ]);
 
+const EXTENSION_MIME: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+  avif: "image/avif",
+  bmp: "image/bmp",
+  gif: "image/gif",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+};
+
 function ensureExtension(name: string, ext: string): string {
   const trimmed = name.trim() || "bukti-transaksi";
   const dotIndex = trimmed.lastIndexOf(".");
@@ -33,17 +47,57 @@ function ensureExtension(name: string, ext: string): string {
   return `${base}.${ext}`;
 }
 
-async function decodeImageElement(blob: Blob): Promise<HTMLImageElement> {
+/**
+ * iOS/Safari: createImageBitmap() tidak melempar error untuk HEIC / foto HDR
+ * Display-P3, tetapi hasil gambar ke canvas bisa HITAM atau sangat gelap.
+ * Dekode lewat <img> agar WebKit memakai tone-mapping native.
+ */
+function shouldAvoidCreateImageBitmap(extension: string): boolean {
+  if (extension === "heic" || extension === "heif") return true;
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const isIOS =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(ua);
+  return isIOS || isSafari;
+}
+
+function resolveSourceMime(
+  rawType: string,
+  detectedImageMime: string | null,
+  extension: string,
+): string {
+  if (detectedImageMime) return detectedImageMime;
+  if (rawType.startsWith("image/")) return rawType;
+  return EXTENSION_MIME[extension] ?? "image/jpeg";
+}
+
+type DecodedImage = {
+  img: HTMLImageElement;
+  revoke: () => void;
+};
+
+async function decodeImageElement(blob: Blob): Promise<DecodedImage> {
   const objectUrl = URL.createObjectURL(blob);
+  const revoke = () => URL.revokeObjectURL(objectUrl);
   try {
-    return await new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error("IMAGE_DECODE_FAILED"));
-      img.src = objectUrl;
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("IMAGE_DECODE_FAILED"));
+      el.src = objectUrl;
     });
-  } finally {
-    URL.revokeObjectURL(objectUrl);
+    // Pastikan frame sudah terdekode penuh sebelum digambar ke canvas.
+    try {
+      await img.decode?.();
+    } catch {
+      // onload sudah berhasil; decode() opsional.
+    }
+    return { img, revoke };
+  } catch (error) {
+    revoke();
+    throw error;
   }
 }
 
@@ -58,9 +112,12 @@ async function canvasToJpegBlob(
   canvas.height = Math.max(1, Math.round(height));
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
+  // Latar putih agar PNG/WebP transparan tidak berubah menjadi hitam di JPEG.
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  // Beri kesempatan WebKit mobile menyelesaikan render canvas sebelum diekspor.
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
   return new Promise<Blob | null>((resolve) => {
     canvas.toBlob((blob) => resolve(blob), "image/jpeg", quality);
   });
@@ -71,14 +128,14 @@ async function transcodeToJpegFile(
   buffer: ArrayBuffer,
   mimeType: string,
   maxBytes: number,
+  avoidBitmap: boolean,
 ): Promise<File> {
   const sourceBlob = new Blob([buffer], { type: mimeType || "image/jpeg" });
   let bitmap: ImageBitmap | null = null;
-  let imageEl: HTMLImageElement | null = null;
+  let decoded: DecodedImage | null = null;
 
   try {
-    // Try createImageBitmap first, falling back to <img> which natively decodes HEIC on Safari.
-    if (typeof createImageBitmap === "function") {
+    if (!avoidBitmap && typeof createImageBitmap === "function") {
       try {
         bitmap = await createImageBitmap(sourceBlob);
       } catch {
@@ -86,14 +143,16 @@ async function transcodeToJpegFile(
       }
     }
     if (!bitmap) {
-      imageEl = await decodeImageElement(sourceBlob);
+      decoded = await decodeImageElement(sourceBlob);
     }
 
-    const source = bitmap ?? imageEl!;
-    const rawWidth =
-      bitmap ? bitmap.width : imageEl!.naturalWidth || imageEl!.width;
-    const rawHeight =
-      bitmap ? bitmap.height : imageEl!.naturalHeight || imageEl!.height;
+    const source = bitmap ?? decoded!.img;
+    const rawWidth = bitmap
+      ? bitmap.width
+      : decoded!.img.naturalWidth || decoded!.img.width;
+    const rawHeight = bitmap
+      ? bitmap.height
+      : decoded!.img.naturalHeight || decoded!.img.height;
 
     if (!rawWidth || !rawHeight) {
       throw new Error("Ukuran foto tidak valid.");
@@ -103,7 +162,7 @@ async function transcodeToJpegFile(
       const scale = Math.min(1, maxDim / Math.max(rawWidth, rawHeight));
       const width = rawWidth * scale;
       const height = rawHeight * scale;
-      for (const quality of [0.86, 0.72, 0.56, 0.42]) {
+      for (const quality of [0.9, 0.78, 0.62, 0.46]) {
         const blob = await canvasToJpegBlob(source, width, height, quality);
         if (blob && blob.size > 0 && blob.size <= maxBytes) {
           const outBuffer = await blob.arrayBuffer();
@@ -119,10 +178,7 @@ async function transcodeToJpegFile(
       `Foto terlalu besar untuk dikompres di bawah ${Math.floor(maxBytes / (1024 * 1024))} MB.`,
     );
   } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message === "IMAGE_DECODE_FAILED"
-    ) {
+    if (error instanceof Error && error.message === "IMAGE_DECODE_FAILED") {
       throw new Error(
         "Format foto ini belum didukung browser Anda. Gunakan JPG/PNG/WEBP/PDF atau unggah lewat Safari iPhone/Mac.",
       );
@@ -130,6 +186,7 @@ async function transcodeToJpegFile(
     throw error;
   } finally {
     bitmap?.close?.();
+    decoded?.revoke();
   }
 }
 
@@ -195,21 +252,39 @@ export async function prepareFinanceProofFile(
     );
   }
 
-  // Keep valid small JPG/PNG/WEBP bytes directly in RAM to avoid Safari file-handle eviction.
-  if (detectedImageMime && buffer.byteLength <= FAST_PATH_MAX_BYTES) {
-    const ext =
-      detectedImageMime === "image/png"
-        ? "png"
-        : detectedImageMime === "image/webp"
-          ? "webp"
-          : "jpg";
-    return new File([buffer], ensureExtension(file.name, ext), {
-      type: detectedImageMime,
+  // JPEG kecil dipakai apa adanya (tanpa alpha) agar tidak terkena eviction file Safari.
+  if (detectedImageMime === "image/jpeg" && buffer.byteLength <= FAST_PATH_MAX_BYTES) {
+    return new File([buffer], ensureExtension(file.name, "jpg"), {
+      type: "image/jpeg",
       lastModified: file.lastModified,
     });
   }
 
-  return transcodeToJpegFile(file.name, buffer, rawType, maxBytes);
+  const sourceMime = resolveSourceMime(rawType, detectedImageMime, extension);
+  const avoidBitmap = shouldAvoidCreateImageBitmap(extension);
+  const canKeepOriginal =
+    (detectedImageMime === "image/png" || detectedImageMime === "image/webp") &&
+    buffer.byteLength <= FAST_PATH_MAX_BYTES;
+
+  try {
+    // PNG/WebP (mis. bukti m-banking transparan) diratakan ke latar putih.
+    return await transcodeToJpegFile(
+      file.name,
+      buffer,
+      sourceMime,
+      maxBytes,
+      avoidBitmap,
+    );
+  } catch (error) {
+    if (canKeepOriginal && detectedImageMime) {
+      return new File(
+        [buffer],
+        ensureExtension(file.name, detectedImageMime === "image/png" ? "png" : "webp"),
+        { type: detectedImageMime, lastModified: file.lastModified },
+      );
+    }
+    throw error;
+  }
 }
 
 export async function prepareFinanceProofFiles(
@@ -234,4 +309,3 @@ export async function prepareFinanceProofFiles(
 
   return { prepared, error: firstError };
 }
-

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Camera, FileText, Image as ImageIcon, Upload, X } from "lucide-react";
+import { Camera, FileText, Upload, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,42 @@ function formatBytes(bytes: number): string {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
+function FileThumbnail({ file }: { file: File }) {
+  const [url, setUrl] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!file.type.startsWith("image/")) return;
+    let cancelled = false;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (!cancelled && typeof reader.result === "string") {
+        setUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+    return () => {
+      cancelled = true;
+    };
+  }, [file]);
+
+  if (!url) {
+    return (
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+        <FileText className="size-4" aria-hidden="true" />
+      </span>
+    );
+  }
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={url}
+      alt={`Pratinjau ${file.name}`}
+      className="size-14 shrink-0 rounded-md border border-border bg-white object-contain p-0.5"
+    />
+  );
+}
+
 function FilePreviewRow({
   file,
   index,
@@ -46,13 +82,13 @@ function FilePreviewRow({
   return (
     <li className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2">
       <div className="flex min-w-0 items-center gap-2.5">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-          {isImage ? (
-            <ImageIcon className="size-4" aria-hidden="true" />
-          ) : (
+        {isImage ? (
+          <FileThumbnail file={file} />
+        ) : (
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
             <FileText className="size-4" aria-hidden="true" />
-          )}
-        </span>
+          </span>
+        )}
         <div className="min-w-0">
           <p className="type-p2 truncate font-medium text-foreground">
             {file.name}
@@ -163,7 +199,8 @@ export function FileDropzone({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          "flex flex-col items-center justify-center rounded-xl border border-dashed px-4 py-6 text-center transition-colors",
+          "flex flex-col items-center justify-center rounded-xl border border-dashed px-4 text-center transition-colors",
+          !multiple && files.length > 0 ? "py-3" : "py-6",
           isDragging
             ? "border-primary bg-primary/5"
             : "border-border bg-card/50 hover:border-primary/50",
@@ -202,7 +239,9 @@ export function FileDropzone({
           <Upload className="size-5" aria-hidden="true" />
         </span>
 
-        <p className="type-p2 font-semibold text-foreground">{label}</p>
+        <p className="type-p2 font-semibold text-foreground">
+          {!multiple && files.length > 0 ? "Ganti Berkas" : label}
+        </p>
         <p className="type-p3 mt-0.5 text-muted-foreground">
           {hint ??
             (maxSizeMb

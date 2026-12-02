@@ -5201,7 +5201,7 @@ export default function TicketListing({
         }
       >
         {selectedReceipt && (
-          <div className="flex min-h-56 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted/30">
+          <div className="flex min-h-56 items-center justify-center overflow-hidden rounded-xl border border-border bg-white">
             {/\.(jpe?g|png|webp)$/i.test(
               selectedReceipt.url.split(/[?#]/, 1)[0],
             ) && receiptPreviewError ? (

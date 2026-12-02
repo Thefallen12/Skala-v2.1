@@ -451,6 +451,13 @@ const isImageReceipt = (url: string) =>
 const isPdfReceipt = (url: string) =>
   /\.pdf$/i.test(url.split(/[?#]/, 1)[0]);
 
+const isInternalFundingCategory = (
+  category: TicketRequestCategory | null | undefined,
+): boolean =>
+  category === TicketRequestCategory.REIMBURSEMENT ||
+  category === TicketRequestCategory.KASBON ||
+  category === TicketRequestCategory.OPERATING_EXPENSE;
+
 export default function FinanceHub({
   purchaseOrders,
   documentSignoffTasks,
@@ -4934,7 +4941,10 @@ export default function FinanceHub({
                               Bayar Lunas (Full Payment)
                             </Label>
                           </div>
-                          {isFirstPayment && (
+                          {isFirstPayment &&
+                            !isInternalFundingCategory(
+                              activeTicket.requestCategory,
+                            ) && (
                             <div className="flex items-center gap-2">
                               <RadioGroupItem
                                 value={PaymentType.DOWN_PAYMENT}
@@ -4948,18 +4958,22 @@ export default function FinanceHub({
                               </Label>
                             </div>
                           )}
-                          <div className="flex items-center gap-2">
-                            <RadioGroupItem
-                              value={PaymentType.PROGRESS_PAYMENT}
-                              id="ticket-pay-progress"
-                            />
-                            <Label
-                              htmlFor="ticket-pay-progress"
-                              className="font-normal"
-                            >
-                              Pembayaran Termin
-                            </Label>
-                          </div>
+                          {!isInternalFundingCategory(
+                            activeTicket.requestCategory,
+                          ) && (
+                            <div className="flex items-center gap-2">
+                              <RadioGroupItem
+                                value={PaymentType.PROGRESS_PAYMENT}
+                                id="ticket-pay-progress"
+                              />
+                              <Label
+                                htmlFor="ticket-pay-progress"
+                                className="font-normal"
+                              >
+                                Pembayaran Termin
+                              </Label>
+                            </div>
+                          )}
                         </RadioGroup>
                         <div className="space-y-2">
                           <Label htmlFor="ticket-payment-amount">
@@ -4983,6 +4997,38 @@ export default function FinanceHub({
                           />
                         </div>
                       </section>
+                      {isInternalFundingCategory(
+                        activeTicket.requestCategory,
+                      ) && (
+                        <div className="space-y-2">
+                          <Label htmlFor="ticket-payment-method">
+                            Metode Pembayaran
+                          </Label>
+                          <select
+                            id="ticket-payment-method"
+                            name="paymentMethod"
+                            defaultValue={
+                              activeTicket.requestPaymentMethod ===
+                              POPaymentMethod.CASH
+                                ? POPaymentMethod.CASH
+                                : POPaymentMethod.TRANSFER
+                            }
+                            disabled={isPending}
+                            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                          >
+                            <option value={POPaymentMethod.TRANSFER}>
+                              Transfer Bank
+                            </option>
+                            <option value={POPaymentMethod.CASH}>
+                              Cash (Tunai)
+                            </option>
+                          </select>
+                          <p className="text-xs text-muted-foreground">
+                            Untuk Cash, isi keterangan penyerahan tunai pada
+                            kolom di bawah (mis. &quot;Pembayaran tunai&quot;).
+                          </p>
+                        </div>
+                      )}
                       <div className="space-y-2">
                         <Label htmlFor="transfer-destination">
                           {activeTicket.requestCategory ===
@@ -5215,7 +5261,7 @@ export default function FinanceHub({
                 mengunggah ulang foto asli yang unik.
               </p>
             )}
-            <div className="flex min-h-56 items-center justify-center overflow-hidden rounded-md border bg-muted/30">
+            <div className="flex min-h-56 items-center justify-center overflow-hidden rounded-md border bg-white">
               {isImageReceipt(receiptPreview.url) &&
               unavailableProofUrls.includes(receiptPreview.url) ? (
                 <p className="p-8 text-sm text-muted-foreground" role="status">

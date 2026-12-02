@@ -90,7 +90,7 @@ export default function InvoiceFilePreview({
               key={preview.url}
               title={`Pratinjau ${file.name}`}
               src={preview.url}
-              className="h-[70vh] w-full rounded-lg border bg-background"
+              className="h-[70vh] w-full rounded-lg border bg-white"
             />
           ) : isImage ? (
             <Image
@@ -100,7 +100,7 @@ export default function InvoiceFilePreview({
               width={1600}
               height={1200}
               unoptimized
-              className="h-auto max-h-[70vh] w-auto max-w-full rounded-lg object-contain"
+              className="h-auto max-h-[70vh] w-auto max-w-full rounded-lg bg-white object-contain p-1"
             />
           ) : (
             <a
