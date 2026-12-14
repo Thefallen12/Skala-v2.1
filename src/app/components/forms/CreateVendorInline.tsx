@@ -22,8 +22,10 @@ export type PurchaseVendorOption = {
 
 export default function CreateVendorInline({
   onCreated,
+  className,
 }: {
   onCreated: (vendor: PurchaseVendorOption) => void;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -33,6 +35,7 @@ export default function CreateVendorInline({
         type="button"
         variant="outline"
         size="sm"
+        className={className}
         onClick={() => {
           setOpen(true);
         }}

@@ -455,7 +455,7 @@ export default function CreatePOForm({
             }}
             disabled={isPending}
           >
-            <SelectTrigger id="create-po-payment-plan">
+            <SelectTrigger id="create-po-payment-plan" className="w-full data-[size=default]:h-10">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -535,9 +535,31 @@ export default function CreatePOForm({
       )}
 
       <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label htmlFor="create-po-vendor">Vendor</Label>
+        <Label htmlFor="create-po-vendor">Vendor</Label>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="min-w-0 flex-1">
+            <Select
+              value={vendorId}
+              onValueChange={(value) => {
+                setVendorId(value);
+                setVendorBankAccountId("");
+              }}
+              disabled={isPending}
+            >
+              <SelectTrigger id="create-po-vendor" className="w-full data-[size=default]:h-10">
+                <SelectValue placeholder="Pilih vendor" />
+              </SelectTrigger>
+              <SelectContent>
+                {availableVendors.map((vendor) => (
+                  <SelectItem key={vendor.id} value={vendor.id}>
+                    {vendor.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <CreateVendorInline
+            className="h-10 w-full shrink-0 sm:w-auto"
             onCreated={(vendor) => {
               setAvailableVendors((current) =>
                 current.some((item) => item.id === vendor.id)
@@ -551,25 +573,6 @@ export default function CreatePOForm({
             }}
           />
         </div>
-        <Select
-          value={vendorId}
-          onValueChange={(value) => {
-            setVendorId(value);
-            setVendorBankAccountId("");
-          }}
-          disabled={isPending}
-        >
-          <SelectTrigger id="create-po-vendor">
-            <SelectValue placeholder="Pilih vendor" />
-          </SelectTrigger>
-          <SelectContent>
-            {availableVendors.map((vendor) => (
-              <SelectItem key={vendor.id} value={vendor.id}>
-                {vendor.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
         {availableVendors.length === 0 && (
           <p className="text-sm text-muted-foreground" role="status">
             Belum ada vendor. Tambahkan vendor untuk melanjutkan pengajuan PO.
@@ -587,7 +590,7 @@ export default function CreatePOForm({
                 onValueChange={setVendorBankAccountId}
                 disabled={isPending}
               >
-                <SelectTrigger id="create-po-bank-account">
+                <SelectTrigger id="create-po-bank-account" className="w-full data-[size=default]:h-10">
                   <SelectValue placeholder="Pilih rekening vendor" />
                 </SelectTrigger>
                 <SelectContent>

@@ -400,7 +400,7 @@ export default function DirectStockPurchaseForm({
           <p className="text-sm">Stok bertambah setelah barang diterima.</p>
         </div>
       </div>
-      <p className="rounded-md border border-blue-500/30 bg-blue-500/5 p-3 text-sm text-muted-foreground">
+      <p className="rounded-md border border-blue-500/30 bg-blue-500/10 p-3 text-sm text-foreground/90">
         Invoice/bon faktur dilampirkan setelah pengajuan ini disetujui Direktur.
         Setelah disetujui, buka tab Stok Gudang dan unggah dokumen pada kolom
         Invoice / BON Faktur. Keuangan baru dapat memproses pembayaran setelah
@@ -408,9 +408,31 @@ export default function DirectStockPurchaseForm({
       </p>
 
       <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label htmlFor="direct-stock-vendor">Vendor</Label>
+        <Label htmlFor="direct-stock-vendor">Vendor</Label>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="min-w-0 flex-1">
+            <Select
+              value={vendorId}
+              onValueChange={(value) => {
+                setVendorId(value);
+                setVendorBankAccountId("");
+              }}
+              disabled={isPending}
+            >
+              <SelectTrigger id="direct-stock-vendor" className="w-full data-[size=default]:h-10">
+                <SelectValue placeholder="Pilih vendor" />
+              </SelectTrigger>
+              <SelectContent>
+                {availableVendors.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <CreateVendorInline
+            className="h-10 w-full shrink-0 sm:w-auto"
             onCreated={(createdVendor) => {
               setAvailableVendors((current) =>
                 current.some((item) => item.id === createdVendor.id)
@@ -424,25 +446,6 @@ export default function DirectStockPurchaseForm({
             }}
           />
         </div>
-        <Select
-          value={vendorId}
-          onValueChange={(value) => {
-            setVendorId(value);
-            setVendorBankAccountId("");
-          }}
-          disabled={isPending}
-        >
-          <SelectTrigger id="direct-stock-vendor">
-            <SelectValue placeholder="Pilih vendor" />
-          </SelectTrigger>
-          <SelectContent>
-            {availableVendors.map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {item.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
         {availableVendors.length === 0 && (
           <p className="text-sm text-muted-foreground" role="status">
             Belum ada vendor. Tambahkan vendor untuk melanjutkan pembelian.
@@ -460,7 +463,7 @@ export default function DirectStockPurchaseForm({
                 onValueChange={setVendorBankAccountId}
                 disabled={isPending}
               >
-                <SelectTrigger id="direct-stock-bank-account">
+                <SelectTrigger id="direct-stock-bank-account" className="w-full data-[size=default]:h-10">
                   <SelectValue placeholder="Pilih rekening vendor" />
                 </SelectTrigger>
                 <SelectContent>
@@ -516,7 +519,7 @@ export default function DirectStockPurchaseForm({
           }}
           disabled={isPending || Boolean(initialTicketId)}
         >
-          <SelectTrigger id="direct-stock-ticket">
+          <SelectTrigger id="direct-stock-ticket" className="w-full data-[size=default]:h-10">
             <SelectValue placeholder="Tidak ditautkan" />
           </SelectTrigger>
           <SelectContent>
